@@ -25,7 +25,7 @@
     min-height: 100vh;
     padding-bottom: 40px;
   }
-  .container { max-width: 560px; margin: 0 auto; padding: 16px; }
+  .container { max-width: 560px; margin: 0 auto; padding: 16px; position: relative; }
 
   /* 头部 */
   .header { text-align: center; padding: 24px 0 8px; }
@@ -111,10 +111,11 @@
   }
   .mini-btn:active { background: #dde4fb; }
 
-  /* HUD 遮罩 */
+  /* HUD 遮罩：盖在功能区（.container）最中间 */
   .hud-mask {
-    position: fixed; inset: 0;
+    position: absolute; inset: 0;
     background: rgba(0,0,0,.5);
+    border-radius: 16px;
     display: flex; align-items: center; justify-content: center;
     z-index: 1000;
   }
@@ -198,9 +199,9 @@
     color: var(--primary);
   }
 
-  /* 庆祝动效：emoj 爆炸 */
+  /* 庆祝动效：emoj 爆炸（盖在功能区最中间） */
   .celebrate-layer {
-    position: fixed; inset: 0; pointer-events: none; z-index: 1100;
+    position: absolute; inset: 0; pointer-events: none; z-index: 1100;
     overflow: hidden;
   }
   .celebrate-emoji {
@@ -329,6 +330,7 @@
       <button class="btn btn-primary" id="rightBtn" style="background:var(--success)">✓ 对了</button>
     </div>
     <div class="dict-actions">
+      <button class="btn btn-ghost" id="backToInputBtn" style="display:none;">← 返回</button>
       <button class="btn btn-ghost" id="prevBtn" style="display:none;">← 上一个</button>
       <button class="btn btn-ghost" id="nextBtn">下一个 →</button>
     </div>
@@ -357,18 +359,18 @@
       <button class="btn btn-ghost" id="reparseBtn">重新录入</button>
     </div>
   </div>
+
+  <!-- 识别 HUD 遮罩（盖在功能区最中间） -->
+  <div class="hud-mask hidden" id="hudMask">
+    <div class="hud-box">
+      <div class="hud-spinner" id="hudSpinner"></div>
+      <div class="hud-text" id="hudText">正在识别…</div>
+      <div class="hud-sub" id="hudSub"></div>
+    </div>
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>
-
-<!-- 识别 HUD 遮罩 -->
-<div class="hud-mask hidden" id="hudMask">
-  <div class="hud-box">
-    <div class="hud-spinner" id="hudSpinner"></div>
-    <div class="hud-text" id="hudText">正在识别…</div>
-    <div class="hud-sub" id="hudSub"></div>
-  </div>
-</div>
 
 <!-- 火山引擎密钥配置（不提交到 git，请勿外传此文件） -->
 <script src="config.js"></script>
@@ -686,7 +688,7 @@
     renderWordArea();
 
     // 显示 HUD，禁用按钮，防止重复点击
-    showHud('正在识别…', '共 ' + files.length + ' 张图片');
+    showHud('正在识别…', '0/' + files.length);
     $('photoBtn').disabled = true;
 
     var results = new Array(files.length);
@@ -701,7 +703,7 @@
         } else {
           failed++;
         }
-        updateHud('正在识别…', '进度 ' + done + ' / ' + files.length + ' 张');
+        updateHud('正在识别…', done + '/' + files.length);
         if (done === files.length) {
           // 全部完成
           $('photoBtn').disabled = false;
@@ -786,7 +788,8 @@
       if (w.enDef) autoSpeak(w.enDef, 'en-US');
     }
 
-    // 上一个按钮：从第二个单词开始显示
+    // 第一个单词显示「返回」，其余显示「上一个」
+    $('backToInputBtn').style.display = (dictIndex === 0) ? 'inline-flex' : 'none';
     $('prevBtn').style.display = (dictIndex > 0) ? 'inline-flex' : 'none';
 
     $('rightBtn').disabled = false;
@@ -841,6 +844,11 @@
     }
   }
 
+  // 返回：回到第一步（录入区）
+  $('backToInputBtn').addEventListener('click', function(){
+    showCard('inputCard');
+  });
+
   // 上一个：返回上一个单词
   $('prevBtn').addEventListener('click', function(){
     if (dictIndex <= 0) return;
@@ -879,20 +887,26 @@
     $('wrongList').innerHTML = html;
   }
 
-  // 庆祝动效：emoj 爆炸
+  // 庆祝动效：emoj 爆炸 + 播放庆祝音频
   function playCelebrate(){
+    // 播放庆祝音频
+    playCelebrateAudio();
+
     var emojis = ['🎉','🎊','✨','🎈','👏','⭐','🌟','🥳','💯','🎆','🎇','🍾'];
+    var container = document.querySelector('.container');
     var layer = document.createElement('div');
     layer.className = 'celebrate-layer';
-    document.body.appendChild(layer);
-    var cx = window.innerWidth / 2;
-    var cy = window.innerHeight / 2;
+    container.appendChild(layer);
+    // 以功能区（container）中心为原点
+    var rect = container.getBoundingClientRect();
+    var cx = rect.width / 2;
+    var cy = rect.height / 2;
     var count = 22;
     for (var i = 0; i < count; i++) {
       var span = document.createElement('span');
       span.className = 'celebrate-emoji';
       span.textContent = emojis[Math.floor(Math.random() * emojis.length)];
-      // 随机初始位置（中心附近）
+      // 随机初始位置（功能区中心附近）
       span.style.left = cx + 'px';
       span.style.top = cy + 'px';
       // 随机飞散方向和距离
@@ -907,6 +921,14 @@
       layer.appendChild(span);
     }
     setTimeout(function(){ layer.remove(); }, 1600);
+  }
+
+  // 播放庆祝音频（全对.mp3）
+  function playCelebrateAudio(){
+    try {
+      var audio = new Audio('全对.mp3');
+      audio.play().catch(function(){ /* 静默忽略自动播放限制 */ });
+    } catch(e) { /* 静默忽略 */ }
   }
 
   // ---- 单词表里的小播放按钮（事件委托） ----
