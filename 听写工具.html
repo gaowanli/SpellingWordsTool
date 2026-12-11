@@ -283,8 +283,7 @@
 <body>
 <div class="container">
   <div class="header">
-    <h1>📚 厚海单词听写工具</h1>
-    <div class="sub">拍照识别 → 随机打乱 → 听写练习</div>
+    <h1>📚 单词听写工具</h1>
   </div>
 
   <!-- 第一步：上传识别单词 -->
@@ -483,6 +482,11 @@
   var ttsAudio = null;
   function stopTtsAudio(){
     if (ttsAudio) { ttsAudio.pause(); ttsAudio = null; }
+  }
+  // 停止所有朗读（浏览器 TTS + 豆包音频）
+  function stopAllAudio(){
+    stopSpeak();
+    stopTtsAudio();
   }
   function doubaoSpeak(text, lang, cb){
     var cfg = getConfig();
@@ -769,6 +773,7 @@
   });
 
   function showCurrent(){
+    stopAllAudio(); // 切词前先停掉上一个单词的语音
     var w = dictQueue[dictIndex];
     $('progress').textContent = '第 ' + (dictIndex+1) + ' / ' + dictQueue.length + ' 个';
     $('answer').classList.add('hidden');
@@ -846,6 +851,7 @@
 
   // 返回：回到第一步（录入区）
   $('backToInputBtn').addEventListener('click', function(){
+    stopAllAudio();
     showCard('inputCard');
   });
 
@@ -869,12 +875,16 @@
   });
 
   function showResult(){
+    stopAllAudio(); // 进入结果页前停掉语音
     showCard('resultCard');
     $('totalNum').textContent = dictQueue.length;
     $('rightNum').textContent = rightCount;
     $('wrongNum').textContent = wrongCount;
     var html = '';
-    if (wrongWords.length === 0) {
+    var allCorrect = (wrongWords.length === 0);
+    // 全对时隐藏「听写错误单词」按钮，有错词时显示
+    $('wrongRetryBtn').style.display = allCorrect ? 'none' : 'inline-flex';
+    if (allCorrect) {
       html = '<p class="all-correct">全部正确，太棒了！👏</p>';
       // 播放庆祝动效
       playCelebrate();
