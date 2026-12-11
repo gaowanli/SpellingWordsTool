@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>厚海单词听写工具</title>
+<style>
+  :root {
+    --bg: #f5f6fa;
+    --card: #ffffff;
+    --primary: #4a6cf7;
+    --primary-dark: #3a56d4;
+    --text: #2c3e50;
+    --muted: #8a94a6;
+    --danger: #e74c3c;
+    --success: #27ae60;
+    --border: #e5e8f0;
+    --shadow: 0 4px 16px rgba(0,0,0,0.06);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding-bottom: 40px;
+  }
+  .container { max-width: 560px; margin: 0 auto; padding: 16px; }
+
+  /* 头部 */
+  .header { text-align: center; padding: 24px 0 8px; }
+  .header h1 { font-size: 24px; font-weight: 700; }
+  .header .sub { color: var(--muted); font-size: 13px; margin-top: 6px; }
+
+  /* 卡片 */
+  .card {
+    background: var(--card);
+    border-radius: 16px;
+    padding: 20px;
+    box-shadow: var(--shadow);
+    margin-bottom: 16px;
+  }
+  .card h2 { font-size: 16px; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+  .card h2 .step {
+    width: 22px; height: 22px; border-radius: 50%;
+    background: var(--primary); color: #fff;
+    font-size: 13px; display: inline-flex; align-items: center; justify-content: center;
+  }
+
+  /* 输入区 */
+  textarea {
+    width: 100%; min-height: 140px;
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px; font-size: 15px; line-height: 1.6;
+    font-family: inherit; resize: vertical; color: var(--text);
+  }
+  textarea:focus { outline: none; border-color: var(--primary); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.6; }
+
+  /* 按钮 */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border: none; border-radius: 10px; cursor: pointer;
+    font-size: 15px; font-weight: 600; padding: 12px 20px;
+    transition: all .15s; font-family: inherit;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn-primary { background: var(--primary); color: #fff; width: 100%; }
+  .btn-primary:hover { background: var(--primary-dark); }
+  .btn-primary:disabled { background: #b8c2e0; cursor: not-allowed; }
+  .btn-ghost { background: #eef1fb; color: var(--primary); }
+  .btn-ghost:hover { background: #e0e6fa; }
+
+  .btn-row { display: flex; gap: 10px; margin-top: 12px; }
+  .btn-row .btn { flex: 1; }
+
+  /* 听写模式选择 */
+  .mode-group { display: flex; gap: 10px; margin-top: 8px; }
+  .mode-opt {
+    flex: 1; text-align: center; padding: 12px;
+    border: 2px solid var(--border); border-radius: 10px;
+    cursor: pointer; font-size: 14px; transition: all .15s;
+  }
+  .mode-opt.active { border-color: var(--primary); background: #eef1fb; color: var(--primary); font-weight: 600; }
+
+  /* 听写卡片 */
+  .dict-card {
+    background: var(--card); border-radius: 16px;
+    box-shadow: var(--shadow); margin-bottom: 16px;
+    padding: 24px; text-align: center;
+  }
+  .dict-progress { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  .dict-prompt-label { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .dict-prompt {
+    font-size: 26px; font-weight: 600; line-height: 1.5;
+    margin: 12px 0; min-height: 40px;
+  }
+  .dict-prompt.en { font-size: 20px; }
+  .dict-answer {
+    font-size: 20px; font-weight: 700; color: var(--primary);
+    margin-top: 8px; min-height: 30px;
+  }
+  .dict-answer.revealed { display: block; }
+  .dict-answer.hidden { visibility: hidden; }
+
+  /* 播放按钮 */
+  .play-btn {
+    width: 56px; height: 56px; border-radius: 50%;
+    border: none; background: var(--primary); color: #fff;
+    font-size: 24px; cursor: pointer; margin: 8px auto;
+    display: flex; align-items: center; justify-content: center;
+    transition: all .15s; box-shadow: 0 4px 12px rgba(74,108,247,.35);
+  }
+  .play-btn:active { transform: scale(.92); }
+  .play-btn.playing { background: #f39c12; }
+  .play-btn:disabled { background: #b8c2e0; cursor: not-allowed; box-shadow: none; }
+
+  /* 操作按钮组 */
+  .dict-actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  .dict-actions .btn { flex: 1; min-width: 90px; font-size: 14px; padding: 11px 8px; }
+
+  /* 单词列表 */
+  .word-list { list-style: none; }
+  .word-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 4px; border-bottom: 1px solid var(--border);
+  }
+  .word-item:last-child { border-bottom: none; }
+  .word-idx { color: var(--muted); font-size: 13px; width: 22px; flex-shrink: 0; }
+  .word-main { flex: 1; min-width: 0; }
+  .word-en { font-weight: 600; font-size: 16px; }
+  .word-zh { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .word-play {
+    width: 36px; height: 36px; border-radius: 50%;
+    border: none; background: #eef1fb; color: var(--primary);
+    font-size: 16px; cursor: pointer; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .word-play:active { background: #dde4fb; }
+
+  /* 结果统计 */
+  .stats { display: flex; gap: 12px; text-align: center; margin-top: 8px; }
+  .stat { flex: 1; background: #f8f9fd; border-radius: 10px; padding: 14px 8px; }
+  .stat .num { font-size: 24px; font-weight: 700; }
+  .stat .num.ok { color: var(--success); }
+  .stat .num.bad { color: var(--danger); }
+  .stat .label { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .wrong-list { margin-top: 12px; font-size: 14px; }
+  .wrong-list li { padding: 6px 0; border-bottom: 1px dashed var(--border); }
+  .wrong-list li:last-child { border-bottom: none; }
+
+  .hidden { display: none !important; }
+  .toast {
+    position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%);
+    background: rgba(0,0,0,.8); color: #fff; padding: 10px 20px;
+    border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .3s;
+    pointer-events: none; z-index: 999;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>📚 厚海单词听写工具</h1>
+    <div class="sub">拍照识别 → 随机打乱 → 听写练习</div>
+  </div>
+
+  <!-- 第一步：输入单词 -->
+  <div class="card" id="inputCard">
+    <h2><span class="step">1</span> 录入单词</h2>
+    <textarea id="wordInput" placeholder="粘贴或输入单词，每行一个，格式：&#10;单词：中文释义&#10;&#10;例如：&#10;careful：小心的&#10;honest：诚实的&#10;pleasant：令人愉快的"></textarea>
+    <div class="hint">
+      💡 支持两种格式：<br>
+      ① <b>单词：中文释义</b>（推荐，用于读中文写英文）<br>
+      ② <b>单词 | 中文释义 | 英文释义</b>（用竖线分隔，可额外读英文释义）<br>
+      也可以直接发单词图给我，我帮你转成词表文件，再用下方「导入词表」一键读入。
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-ghost" id="loadSample">填入示例</button>
+      <button class="btn btn-ghost" id="importBtn">📂 导入词表文件</button>
+      <button class="btn btn-primary" id="parseBtn">生成单词表</button>
+    </div>
+    <input type="file" id="fileInput" accept=".txt,.csv,.md" style="display:none;">
+  </div>
+
+  <!-- 第二步：选择模式 -->
+  <div class="card hidden" id="modeCard">
+    <h2><span class="step">2</span> 选择听写方式</h2>
+    <div class="mode-group">
+      <div class="mode-opt active" data-mode="zh2en">读中文<br>写英文</div>
+      <div class="mode-opt" data-mode="en2zh">读英文释义<br>写英文单词</div>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-ghost" id="backBtn">← 返回修改</button>
+      <button class="btn btn-primary" id="startBtn">开始听写</button>
+    </div>
+  </div>
+
+  <!-- 第三步：听写 -->
+  <div class="dict-card hidden" id="dictCard">
+    <div class="dict-progress" id="progress">第 1 / 10 个</div>
+    <div class="dict-prompt-label" id="promptLabel">请听写：</div>
+    <div class="dict-prompt" id="prompt"></div>
+    <button class="play-btn" id="mainPlayBtn" title="播放释义">▶</button>
+    <div class="dict-answer hidden" id="answer"></div>
+    <div class="dict-actions">
+      <button class="btn btn-ghost" id="revealBtn">显示答案</button>
+      <button class="btn btn-ghost" id="wrongBtn">✗ 错了</button>
+      <button class="btn btn-primary" id="rightBtn" style="background:var(--success)">✓ 对了</button>
+    </div>
+    <div class="dict-actions">
+      <button class="btn btn-ghost" id="nextBtn" disabled>下一个 →</button>
+    </div>
+  </div>
+
+  <!-- 结果 -->
+  <div class="card hidden" id="resultCard">
+    <h2>🎉 本轮完成</h2>
+    <div class="stats">
+      <div class="stat"><div class="num" id="totalNum">0</div><div class="label">总数</div></div>
+      <div class="stat"><div class="num ok" id="rightNum">0</div><div class="label">正确</div></div>
+      <div class="stat"><div class="num bad" id="wrongNum">0</div><div class="label">错误</div></div>
+    </div>
+    <div class="wrong-list" id="wrongList"></div>
+    <div class="btn-row">
+      <button class="btn btn-ghost" id="retryBtn">再听写一次</button>
+      <button class="btn btn-primary" id="relistBtn">返回单词表</button>
+    </div>
+  </div>
+
+  <!-- 单词表 -->
+  <div class="card hidden" id="listCard">
+    <h2><span class="step">📋</span> 单词表（共 <span id="wordCount">0</span> 个）</h2>
+    <ul class="word-list" id="wordList"></ul>
+    <div class="btn-row">
+      <button class="btn btn-ghost" id="reparseBtn">重新录入</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  // ---- 数据 ----
+  var words = [];          // [{en, zh, enDef}]
+  var dictQueue = [];      // 打乱后的听写队列
+  var dictIndex = 0;
+  var mode = 'zh2en';      // zh2en: 读中文写英文；en2zh: 读英文释义写英文
+  var rightCount = 0, wrongCount = 0;
+  var wrongWords = [];
+  var currentRevealed = false;
+
+  var $ = function(id){ return document.getElementById(id); };
+
+  // ---- TTS 朗读 ----
+  var utterance = null;
+  function stopSpeak(){
+    if (utterance) { utterance.onend = null; speechSynthesis.cancel(); utterance = null; }
+    $('mainPlayBtn').classList.remove('playing');
+  }
+  function speak(text, lang, onStart, onEnd){
+    if (!('speechSynthesis' in window)) { toast('浏览器不支持朗读'); return; }
+    stopSpeak();
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = lang;   // zh-CN / en-US
+    u.rate = 0.95;
+    u.pitch = 1;
+    // 尽量选一个好的音色
+    var voices = speechSynthesis.getVoices();
+    if (lang === 'en-US') {
+      var v = voices.find(function(x){ return /en-US/i.test(x.lang) && /Samantha|Google US English|Daniel|Karen/i.test(x.name); });
+      if (v) u.voice = v;
+    } else {
+      var v2 = voices.find(function(x){ return /zh-CN/i.test(x.lang); });
+      if (v2) u.voice = v2;
+    }
+    u.onstart = function(){ if (onStart) onStart(); };
+    u.onend = function(){ if (onEnd) onEnd(); };
+    u.onerror = function(){ if (onEnd) onEnd(); };
+    utterance = u;
+    speechSynthesis.speak(u);
+  }
+
+  // ---- 解析输入 ----
+  function parseWords(text){
+    var lines = text.split(/\r?\n/).map(function(l){ return l.trim(); }).filter(function(l){ return l; });
+    var result = [];
+    lines.forEach(function(line){
+      var en = '', zh = '', enDef = '';
+      // 尝试竖线分隔：en | zh | enDef
+      if (line.indexOf('|') >= 0) {
+        var parts = line.split('|').map(function(p){ return p.trim(); });
+        en = parts[0] || '';
+        zh = parts[1] || '';
+        enDef = parts[2] || '';
+      } else {
+        // 尝试 中文冒号 或 英文冒号 或 制表符/空格
+        var m = line.match(/^([^：:\t]+)[：:\t]\s*(.+)$/);
+        if (m) { en = m[1].trim(); zh = m[2].trim(); }
+        else { en = line; }
+      }
+      if (en) result.push({ en: en, zh: zh, enDef: enDef });
+    });
+    return result;
+  }
+
+  function renderList(){
+    $('wordCount').textContent = words.length;
+    var html = '';
+    words.forEach(function(w, i){
+      var zhText = w.zh || (w.enDef ? '(英文释义)' : '');
+      var playHtml = '';
+      if (w.zh) playHtml = '<button class="word-play" data-i="'+i+'" data-type="zh" title="读中文释义">中</button>';
+      if (w.enDef) playHtml += '<button class="word-play" data-i="'+i+'" data-type="en" title="读英文释义">英</button>';
+      html += '<li class="word-item">' +
+        '<span class="word-idx">' + (i+1) + '</span>' +
+        '<div class="word-main"><div class="word-en">' + escapeHtml(w.en) + '</div>' +
+        (zhText ? '<div class="word-zh">' + escapeHtml(zhText) + '</div>' : '') +
+        '</div>' + playHtml + '</li>';
+    });
+    $('wordList').innerHTML = html;
+  }
+
+  function escapeHtml(s){ return s.replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+  // ---- 页面切换 ----
+  function showCard(id){
+    ['inputCard','modeCard','dictCard','resultCard','listCard'].forEach(function(x){ $(x).classList.add('hidden'); });
+    $(id).classList.remove('hidden');
+    window.scrollTo({top:0, behavior:'smooth'});
+  }
+
+  // ---- 生成单词表 ----
+  $('parseBtn').addEventListener('click', function(){
+    var text = $('wordInput').value;
+    words = parseWords(text);
+    if (words.length === 0) { toast('请先输入单词'); return; }
+    renderList();
+    showCard('modeCard');
+    toast('已生成 ' + words.length + ' 个单词');
+  });
+
+  $('loadSample').addEventListener('click', function(){
+    $('wordInput').value = 'careful：小心的\nhonest：诚实的\nfoolish：愚蠢的\npleasant：令人愉快的\nresponsible：负责的\nwise：智慧的';
+  });
+
+  // ---- 导入词表文件 ----
+  $('importBtn').addEventListener('click', function(){
+    $('fileInput').click();
+  });
+  $('fileInput').addEventListener('change', function(e){
+    var file = e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function(ev){
+      $('wordInput').value = ev.target.result;
+      toast('已导入：' + file.name);
+    };
+    reader.onerror = function(){ toast('读取文件失败'); };
+    reader.readAsText(file, 'utf-8');
+    e.target.value = ''; // 允许重复选择同一文件
+  });
+
+  $('backBtn').addEventListener('click', function(){
+    showCard('inputCard');
+  });
+
+  // ---- 模式选择 ----
+  var modeOpts = document.querySelectorAll('.mode-opt');
+  modeOpts.forEach(function(opt){
+    opt.addEventListener('click', function(){
+      modeOpts.forEach(function(o){ o.classList.remove('active'); });
+      opt.classList.add('active');
+      mode = opt.getAttribute('data-mode');
+    });
+  });
+
+  // ---- 开始听写 ----
+  $('startBtn').addEventListener('click', function(){
+    // 打乱
+    dictQueue = words.slice();
+    for (var i = dictQueue.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = dictQueue[i]; dictQueue[i] = dictQueue[j]; dictQueue[j] = t;
+    }
+    dictIndex = 0;
+    rightCount = 0; wrongCount = 0; wrongWords = [];
+    showCard('dictCard');
+    showCurrent();
+  });
+
+  function showCurrent(){
+    var w = dictQueue[dictIndex];
+    $('progress').textContent = '第 ' + (dictIndex+1) + ' / ' + dictQueue.length + ' 个';
+    currentRevealed = false;
+    $('answer').classList.add('hidden');
+    $('answer').textContent = '';
+
+    if (mode === 'zh2en') {
+      $('promptLabel').textContent = '请听写（中文释义）：';
+      $('prompt').textContent = w.zh || '(无中文释义)';
+      $('prompt').classList.remove('en');
+      // 读中文
+      if (w.zh) autoSpeak(w.zh, 'zh-CN');
+    } else {
+      // 读英文释义写英文
+      $('promptLabel').textContent = '请听写（英文释义）：';
+      $('prompt').textContent = w.enDef || '(无英文释义，可直接听写单词)';
+      $('prompt').classList.add('en');
+      if (w.enDef) autoSpeak(w.enDef, 'en-US');
+    }
+
+    $('nextBtn').disabled = true;
+    $('revealBtn').disabled = false;
+    $('rightBtn').disabled = false;
+    $('wrongBtn').disabled = false;
+  }
+
+  // 自动朗读当前释义（听写时）
+  function autoSpeak(text, lang){
+    $('mainPlayBtn').classList.add('playing');
+    speak(text, lang, function(){}, function(){
+      $('mainPlayBtn').classList.remove('playing');
+    });
+  }
+
+  // 主播放按钮：点击重新播放当前释义
+  $('mainPlayBtn').addEventListener('click', function(){
+    var w = dictQueue[dictIndex];
+    if (mode === 'zh2en') {
+      if (w.zh) autoSpeak(w.zh, 'zh-CN');
+    } else {
+      if (w.enDef) autoSpeak(w.enDef, 'en-US');
+    }
+  });
+
+  // 显示答案
+  $('revealBtn').addEventListener('click', function(){
+    var w = dictQueue[dictIndex];
+    $('answer').textContent = w.en;
+    $('answer').classList.remove('hidden');
+    currentRevealed = true;
+    $('nextBtn').disabled = false;
+  });
+
+  // 对了
+  $('rightBtn').addEventListener('click', function(){
+    var w = dictQueue[dictIndex];
+    $('answer').textContent = w.en;
+    $('answer').classList.remove('hidden');
+    currentRevealed = true;
+    rightCount++;
+    $('nextBtn').disabled = false;
+    $('rightBtn').disabled = true; $('wrongBtn').disabled = true; $('revealBtn').disabled = true;
+  });
+
+  // 错了
+  $('wrongBtn').addEventListener('click', function(){
+    var w = dictQueue[dictIndex];
+    $('answer').textContent = w.en;
+    $('answer').classList.remove('hidden');
+    currentRevealed = true;
+    wrongCount++;
+    wrongWords.push(w);
+    $('nextBtn').disabled = false;
+    $('rightBtn').disabled = true; $('wrongBtn').disabled = true; $('revealBtn').disabled = true;
+  });
+
+  // 下一个
+  $('nextBtn').addEventListener('click', function(){
+    dictIndex++;
+    if (dictIndex >= dictQueue.length) {
+      showResult();
+    } else {
+      showCurrent();
+    }
+  });
+
+  function showResult(){
+    showCard('resultCard');
+    $('totalNum').textContent = dictQueue.length;
+    $('rightNum').textContent = rightCount;
+    $('wrongNum').textContent = wrongCount;
+    var html = '';
+    if (wrongWords.length === 0) {
+      html = '<p style="color:var(--success);font-weight:600;">全部正确，太棒了！👏</p>';
+    } else {
+      html = '<p style="font-weight:600;margin-bottom:6px;">错词回顾：</p>';
+      wrongWords.forEach(function(w){
+        html += '<li>' + escapeHtml(w.en) + ' — ' + escapeHtml(w.zh || w.enDef || '') + '</li>';
+      });
+    }
+    $('wrongList').innerHTML = html;
+  }
+
+  $('retryBtn').addEventListener('click', function(){
+    // 重新打乱再听一次（全部词）
+    $('startBtn').click();
+  });
+
+  $('relistBtn').addEventListener('click', function(){
+    renderList();
+    showCard('listCard');
+  });
+
+  // ---- 单词表里的小播放按钮（事件委托） ----
+  $('wordList').addEventListener('click', function(e){
+    var btn = e.target.closest('.word-play');
+    if (!btn) return;
+    var i = parseInt(btn.getAttribute('data-i'));
+    var type = btn.getAttribute('data-type');
+    var w = words[i];
+    if (type === 'zh') speak(w.zh, 'zh-CN');
+    else if (type === 'en') speak(w.enDef || w.en, 'en-US');
+  });
+
+  $('reparseBtn').addEventListener('click', function(){
+    showCard('inputCard');
+  });
+
+  // ---- Toast ----
+  var toastTimer = null;
+  function toast(msg){
+    var t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ t.classList.remove('show'); }, 1800);
+  }
+
+  // 预加载语音
+  if ('speechSynthesis' in window) { speechSynthesis.getVoices(); }
+})();
+</script>
+</body>
+</html>
