@@ -323,7 +323,7 @@
   function callVision(dataUrl, cfg, cb){
     var prompt = cfg.visionPrompt || '请识别这张英语单词表图片中的每个单词，提取出「单词」「中文释义」「英文释义」。严格按以下格式输出，每行一个，用竖线分隔，不要输出任何多余的文字、解释或标题：\n单词 | 中文释义 | 英文释义';
     var body = {
-      model: cfg.visionModel || 'doubao-seed-2-1-pro-260915',
+      model: cfg.visionModel || 'doubao-seed-2-1-lite-260915',
       messages: [
         {
           role: 'user',
@@ -354,77 +354,72 @@
     });
   }
 
-  // ---- 豆包 TTS 朗读 ----
-  // 返回当前音频元素，便于停止
+  // ---- 豆包 TTS 朗读（语音合成 3.0，Doubao-Seed-TTS-3.0） ----
   var ttsAudio = null;
   function stopTtsAudio(){
     if (ttsAudio) { ttsAudio.pause(); ttsAudio = null; }
   }
   function doubaoSpeak(text, lang, cb){
     var cfg = getConfig();
-    if (!cfg || !cfg.ttsToken) {
-      // 未配置豆包 TTS，回退到浏览器自带朗读
+    if (!cfg || !cfg.ttsApiKey) {
+      // 未配置语音 Key，回退到浏览器自带朗读
       speak(text, lang, null, cb);
       return;
     }
     stopSpeak();          // 停掉浏览器 TTS
     stopTtsAudio();       // 停掉上一个豆包音频
-    var voiceType = (lang === 'en-US' || lang === 'en') ? (cfg.ttsEnVoice || 'zh_female_vv_uranus_bigtts') : (cfg.ttsZhVoice || 'zh_female_daimengchuanmei_moon_bigtts');
+
+    // 音色：中文 / 英文分别指定（均为 TTS 3.0 音色 ID）
+    var isEn = (lang === 'en-US' || lang === 'en');
+    var voiceId = isEn ? (cfg.ttsEnVoice || 'multi_female_tuanzi_v3_uranus_bigtts') : (cfg.ttsZhVoice || 'multi_female_tuanzi_v3_uranus_bigtts');
+    var langCode = isEn ? 'en' : 'zh-CN';
+
     var body = {
-      app: {
-        appid: cfg.ttsAppId,
-        token: 'fake_token_for_volc',
-        cluster: 'volcano_tts'
-      },
-      user: { uid: 'danci_user_1' },
-      audio: {
-        voice_type: voiceType,
-        encoding: 'mp3',
-        speed_ratio: cfg.ttsSpeed || 0.9,
-        volume_ratio: 1.0,
-        pitch_ratio: 1.0
-      },
-      request: {
-        reqid: 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2),
-        text: text,
-        text_type: 'plain',
-        operation: 'query',
-        with_frontend: '1'
+      text: text,
+      model_id: 'doubao-seed-tts-3.0',
+      language_code: langCode,
+      voice_settings: {
+        speed: cfg.ttsSpeed || 0.9
       }
     };
-    fetch('https://openspeech.bytedance.com/api/v1/tts', {
+
+    fetch('https://voice.cn-beijing.volces.com/api/v3/text-to-speech/' + encodeURIComponent(voiceId) + '/streaming', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer;' + cfg.ttsToken
+        'X-Api-Key': cfg.ttsApiKey
       },
       body: JSON.stringify(body)
     }).then(function(res){
-      return res.json();
-    }).then(function(json){
-      if (json.code !== 3000 && json.code !== 0 && !json.data) {
-        // 有些版本 code=0 表示成功，需兼容
+      if (!res.ok) {
+        return res.text().then(function(t){ throw new Error('TTS请求失败(' + res.status + ')'); });
       }
-      var data = json.data || json;
-      var b64 = data;
-      // 兼容多种返回结构
-      if (typeof data === 'object') {
-        b64 = data.data || data.audio || data.base64 || '';
+      return res.text();
+    }).then(function(raw){
+      // 响应为 JSONL：按行拆分，收集所有 audio 事件的 base64 片段
+      var chunks = [];
+      var lines = raw.split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i].trim();
+        if (!line) continue;
+        try {
+          var ev = JSON.parse(line);
+          if (ev.event === 'audio' && ev.audio) chunks.push(ev.audio);
+        } catch(e) {}
       }
-      if (!b64) { throw new Error('未获取到音频数据，code=' + json.code + ' msg=' + (json.message || json.msg || '')); }
-      // base64 → 播放
-      var bin = base64ToArrayBuffer(b64);
+      if (chunks.length === 0) { throw new Error('未获取到音频数据'); }
+      var fullB64 = chunks.join('');
+      var bin = base64ToArrayBuffer(fullB64);
       var blob = new Blob([bin], { type: 'audio/mpeg' });
       var url = URL.createObjectURL(blob);
       var a = new Audio(url);
       a.onended = function(){ ttsAudio = null; if (cb) cb(); };
-      a.onerror = function(){ ttsAudio = null; toast('豆包音频播放失败，已回退本地朗读'); speak(text, lang, null, cb); };
+      a.onerror = function(){ ttsAudio = null; speak(text, lang, null, cb); };
       ttsAudio = a;
       a.play();
     }).catch(function(err){
       // 失败回退浏览器朗读
       speak(text, lang, null, cb);
-      if (cfg.ttsToken) toast('豆包朗读失败，已用本地朗读');
     });
   }
   function base64ToArrayBuffer(b64){
