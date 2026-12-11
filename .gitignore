@@ -1,5 +1,5 @@
 # 密钥文件，切勿提交
-config.js
+website/config.js
 
 # macOS 系统文件
 .DS_Store
