@@ -47,14 +47,43 @@
     font-size: 13px; display: inline-flex; align-items: center; justify-content: center;
   }
 
-  /* 输入区 */
-  textarea {
+  /* 输入区：单词瀑布流容器 */
+  .word-area {
     width: 100%; min-height: 140px;
-    border: 1px solid var(--border); border-radius: 10px;
-    padding: 12px; font-size: 15px; line-height: 1.6;
-    font-family: inherit; resize: vertical; color: var(--text);
+    background: #ffffff;
+    border: 1px solid #d0d0d0;
+    border-radius: 10px;
+    padding: 12px;
+    display: flex; flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 8px;
+    color: var(--text);
   }
-  textarea:focus { outline: none; border-color: var(--primary); }
+  .word-area .placeholder {
+    color: var(--muted);
+    font-size: 14px;
+    width: 100%;
+    padding: 4px 2px;
+    pointer-events: none;
+  }
+  /* 单个单词方块 */
+  .word-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 16px;
+    background: var(--primary);
+    color: #fff;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    cursor: pointer;
+    transition: all .15s;
+    user-select: none;
+  }
+  .word-chip:active { transform: scale(.97); }
+  .word-chip.removing { opacity: .4; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.6; }
 
   /* 按钮 */
@@ -166,27 +195,20 @@
     <div class="sub">拍照识别 → 随机打乱 → 听写练习</div>
   </div>
 
-  <!-- 第一步：输入单词 -->
+  <!-- 第一步：上传识别单词 -->
   <div class="card" id="inputCard">
-    <h2><span class="step">1</span> 录入单词</h2>
-    <textarea id="wordInput" placeholder="粘贴或输入单词，每行一个，格式：&#10;单词：中文释义&#10;&#10;例如：&#10;careful：小心的&#10;honest：诚实的&#10;pleasant：令人愉快的"></textarea>
-    <div class="hint">
-      💡 支持两种格式：<br>
-      ① <b>单词：中文释义</b>（推荐，用于读中文写英文）<br>
-      ② <b>单词 | 中文释义 | 英文释义</b>（用竖线分隔，可额外读英文释义）<br>
-      也可以直接发单词图给我，我帮你转成词表文件，再用下方「导入词表」一键读入。
-    </div>
-    <div class="btn-row">
-      <button class="btn btn-ghost" id="loadSample">填入示例</button>
-      <button class="btn btn-ghost" id="importBtn">📂 导入词表文件</button>
-      <button class="btn btn-primary" id="parseBtn">生成单词表</button>
-    </div>
-    <div class="btn-row">
-      <button class="btn btn-primary" id="photoBtn" style="background:#7c5cff">📷 拍照识别（豆包）</button>
+    <h2><span class="step">1</span> 上传照片识别单词</h2>
+    <div class="word-area" id="wordArea">
+      <div class="placeholder">请上传照片识别单词，成功识别后单词会显示到这里</div>
     </div>
     <div class="hint" id="photoStatus" style="display:none;color:var(--primary);font-weight:600;"></div>
-    <input type="file" id="fileInput" accept=".txt,.csv,.md" style="display:none;">
-    <input type="file" id="photoInput" accept="image/*" capture="environment" style="display:none;">
+    <div class="btn-row">
+      <button class="btn btn-primary" id="photoBtn" style="background:#7c5cff">📷 上传照片识别</button>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="goModeBtn">下一步：开始听写 →</button>
+    </div>
+    <input type="file" id="photoInput" accept="image/*" multiple style="display:none;">
   </div>
 
   <!-- 第二步：选择模式 -->
@@ -480,61 +502,96 @@
   }
 
   // ---- 生成单词表 ----
-  $('parseBtn').addEventListener('click', function(){
-    var text = $('wordInput').value;
-    words = parseWords(text);
-    if (words.length === 0) { toast('请先输入单词'); return; }
-    renderList();
-    showCard('modeCard');
-    toast('已生成 ' + words.length + ' 个单词');
+  // 识别/解析出单词后，渲染为瀑布流方块
+  function renderWordArea(){
+    var area = $('wordArea');
+    if (words.length === 0) {
+      area.innerHTML = '<div class="placeholder">请上传照片识别单词，成功识别后单词会显示到这里</div>';
+      return;
+    }
+    var html = '';
+    words.forEach(function(w, i){
+      html += '<div class="word-chip" data-i="' + i + '" title="点击删除">' + escapeHtml(w.en) + '</div>';
+    });
+    area.innerHTML = html;
+  }
+
+  // 点击词块删除该单词
+  $('wordArea').addEventListener('click', function(e){
+    var chip = e.target.closest('.word-chip');
+    if (!chip) return;
+    var i = parseInt(chip.getAttribute('data-i'));
+    words.splice(i, 1);
+    renderWordArea();
+    toast('已删除该单词');
   });
 
-  $('loadSample').addEventListener('click', function(){
-    $('wordInput').value = 'careful：小心的\nhonest：诚实的\nfoolish：愚蠢的\npleasant：令人愉快的\nresponsible：负责的\nwise：智慧的';
-  });
-
-  // ---- 导入词表文件 ----
-  $('importBtn').addEventListener('click', function(){
-    $('fileInput').click();
-  });
-  $('fileInput').addEventListener('change', function(e){
-    var file = e.target.files[0];
-    if (!file) return;
-    var reader = new FileReader();
-    reader.onload = function(ev){
-      $('wordInput').value = ev.target.result;
-      toast('已导入：' + file.name);
-    };
-    reader.onerror = function(){ toast('读取文件失败'); };
-    reader.readAsText(file, 'utf-8');
-    e.target.value = ''; // 允许重复选择同一文件
-  });
-
-  // ---- 拍照识别 ----
+  // ---- 拍照识别（支持多张） ----
   $('photoBtn').addEventListener('click', function(){
     $('photoInput').click();
   });
   $('photoInput').addEventListener('change', function(e){
-    var file = e.target.files[0];
-    if (!file) return;
+    var files = Array.prototype.slice.call(e.target.files || []);
+    if (files.length === 0) return;
     var st = $('photoStatus');
     st.style.display = 'block';
-    st.textContent = '⏳ 正在识别图片，请稍候…';
+    st.textContent = '⏳ 正在识别 ' + files.length + ' 张图片，请稍候…';
     $('photoBtn').disabled = true;
-    recognizeImage(file, function(text){
-      $('photoBtn').disabled = false;
-      if (text) {
-        $('wordInput').value = text;
-        st.textContent = '✅ 识别完成，已填入下方文本框，可检查后点「生成单词表」';
-      } else {
-        st.style.display = 'none';
-      }
+
+    var results = new Array(files.length);
+    var done = 0;
+    var failed = 0;
+
+    files.forEach(function(file, idx){
+      recognizeImage(file, function(text){
+        done++;
+        if (text) {
+          results[idx] = text;
+        } else {
+          failed++;
+        }
+        st.textContent = '⏳ 识别中 ' + done + ' / ' + files.length + ' 张…';
+        if (done === files.length) {
+          // 全部完成
+          $('photoBtn').disabled = false;
+          // 合并所有识别结果
+          var allText = results.filter(function(t){ return t; }).join('\n');
+          var newWords = parseWords(allText);
+          // 去重（按单词）
+          var existSet = {};
+          words.forEach(function(w){ existSet[w.en.toLowerCase()] = true; });
+          var added = 0;
+          newWords.forEach(function(w){
+            if (!existSet[w.en.toLowerCase()]) {
+              words.push(w);
+              existSet[w.en.toLowerCase()] = true;
+              added++;
+            }
+          });
+          renderWordArea();
+          if (added > 0) {
+            st.textContent = '✅ 识别完成，新增 ' + added + ' 个单词，共 ' + words.length + ' 个';
+          } else if (failed > 0) {
+            st.textContent = '⚠️ 有 ' + failed + ' 张图片识别失败';
+          } else {
+            st.textContent = 'ℹ️ 未识别到新单词';
+          }
+        }
+      });
     });
-    e.target.value = '';
+
+    e.target.value = ''; // 允许重复选择
   });
 
   $('backBtn').addEventListener('click', function(){
     showCard('inputCard');
+  });
+
+  // 下一步：从录入区进入选择听写方式
+  $('goModeBtn').addEventListener('click', function(){
+    if (words.length === 0) { toast('请先上传照片识别单词'); return; }
+    renderList();
+    showCard('modeCard');
   });
 
   // ---- 模式选择 ----
