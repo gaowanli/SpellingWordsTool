@@ -251,17 +251,16 @@
   <div class="card" id="inputCard">
     <div class="card-head">
       <h2><span class="step">1</span> 上传照片识别单词</h2>
-      <button class="mini-btn" id="shuffleBtn">🔀 打乱顺序</button>
+      <button class="mini-btn hidden" id="shuffleBtn">🔀 打乱顺序</button>
     </div>
     <div class="word-area" id="wordArea">
       <div class="placeholder">请上传照片识别单词，成功识别后单词会显示到这里</div>
     </div>
-    <div class="hint" id="photoStatus" style="display:none;color:var(--primary);font-weight:600;"></div>
     <div class="btn-row">
       <button class="btn btn-primary" id="photoBtn" style="background:#7c5cff">📷 上传照片识别</button>
     </div>
     <div class="btn-row">
-      <button class="btn btn-primary" id="goModeBtn">下一步：开始听写 →</button>
+      <button class="btn btn-primary" id="goModeBtn">下一步：开始听写<span id="goModeCount"></span> →</button>
     </div>
     <input type="file" id="photoInput" accept="image/*" multiple style="display:none;">
   </div>
@@ -326,7 +325,7 @@
 <!-- 识别 HUD 遮罩 -->
 <div class="hud-mask hidden" id="hudMask">
   <div class="hud-box">
-    <div class="hud-spinner"></div>
+    <div class="hud-spinner" id="hudSpinner"></div>
     <div class="hud-text" id="hudText">正在识别…</div>
     <div class="hud-sub" id="hudSub"></div>
   </div>
@@ -581,16 +580,24 @@
     var area = $('wordArea');
     if (words.length === 0) {
       area.innerHTML = '<div class="placeholder">请上传照片识别单词，成功识别后单词会显示到这里</div>';
-      return;
+    } else {
+      var html = '';
+      words.forEach(function(w, i){
+        html += '<div class="word-chip" data-i="' + i + '" style="background:' + chipColor(i) + '">' +
+          '<span class="chip-del" data-i="' + i + '">×</span>' +
+          escapeHtml(w.en) +
+          '</div>';
+      });
+      area.innerHTML = html;
     }
-    var html = '';
-    words.forEach(function(w, i){
-      html += '<div class="word-chip" data-i="' + i + '" style="background:' + chipColor(i) + '">' +
-        '<span class="chip-del" data-i="' + i + '">×</span>' +
-        escapeHtml(w.en) +
-        '</div>';
-    });
-    area.innerHTML = html;
+    updateWordCountUI();
+  }
+
+  // 根据当前单词数量，同步控制「打乱顺序」按钮显隐 + 「下一步」数量显示
+  function updateWordCountUI(){
+    var hasWords = words.length > 0;
+    $('shuffleBtn').classList.toggle('hidden', !hasWords);
+    $('goModeCount').textContent = hasWords ? '（' + words.length + '）' : '';
   }
 
   // 点击词块右上角 × 删除该单词（事件委托，只响应 × 按钮）
@@ -639,9 +646,6 @@
     // 重置单词框状态：清空已有单词和提示
     words = [];
     renderWordArea();
-    var st = $('photoStatus');
-    st.style.display = 'none';
-    st.textContent = '';
 
     // 显示 HUD，禁用按钮，防止重复点击
     showHud('正在识别…', '共 ' + files.length + ' 张图片');
@@ -663,7 +667,6 @@
         if (done === files.length) {
           // 全部完成
           $('photoBtn').disabled = false;
-          hideHud();
           // 合并所有识别结果
           var allText = results.filter(function(t){ return t; }).join('\n');
           var newWords = parseWords(allText);
@@ -678,13 +681,15 @@
             }
           });
           renderWordArea();
-          if (added > 0) {
-            st.style.display = 'block';
-            st.textContent = '✅ 识别完成，共 ' + words.length + ' 个单词' + (failed > 0 ? '（' + failed + ' 张识别失败）' : '');
-          } else {
-            st.style.display = 'block';
-            st.textContent = '⚠️ 未识别到单词，请检查图片是否清晰';
-          }
+          // 在 HUD 中显示完成结果（短暂停留后消失）
+          var successText = '识别完成，共 ' + words.length + ' 个单词';
+          var failText = failed > 0 ? '（' + failed + ' 张失败）' : '';
+          updateHud(added > 0 ? successText : '⚠️ 未识别到单词', failText);
+          $('hudSpinner').style.display = 'none';
+          setTimeout(function(){
+            hideHud();
+            $('hudSpinner').style.display = '';
+          }, 1200);
         }
       });
     });
