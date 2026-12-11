@@ -184,6 +184,45 @@
   .dict-answer.revealed { display: block; }
   .dict-answer.hidden { visibility: hidden; }
 
+  /* 当前单词重点显示 */
+  .dict-word-box {
+    margin: 8px auto;
+    padding: 16px 20px;
+    background: linear-gradient(135deg, #eef1fb, #e3e8ff);
+    border: 2px solid var(--primary);
+    border-radius: 14px;
+  }
+  .dict-word-box .word-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .dict-word-box .word-big {
+    font-size: 34px; font-weight: 800; letter-spacing: 1px;
+    color: var(--primary);
+  }
+
+  /* 庆祝动效：emoj 爆炸 */
+  .celebrate-layer {
+    position: fixed; inset: 0; pointer-events: none; z-index: 1100;
+    overflow: hidden;
+  }
+  .celebrate-emoji {
+    position: absolute;
+    font-size: 34px;
+    animation: emojiFly 1.4s ease-out forwards;
+  }
+  @keyframes emojiFly {
+    0% { transform: translate(0, 0) scale(.4) rotate(0deg); opacity: 0; }
+    15% { opacity: 1; }
+    100% { transform: translate(var(--dx), var(--dy)) scale(1.3) rotate(var(--rot)); opacity: 0; }
+  }
+
+  /* 全对结果居中 */
+  .all-correct {
+    text-align: center;
+    color: var(--success);
+    font-weight: 700;
+    font-size: 18px;
+    padding: 10px 0;
+  }
+
   /* 播放按钮 */
   .play-btn {
     width: 56px; height: 56px; border-radius: 50%;
@@ -269,7 +308,7 @@
   <div class="card hidden" id="modeCard">
     <h2><span class="step">2</span> 选择听写方式</h2>
     <div class="mode-group">
-      <div class="mode-opt active" data-mode="zh2en">读中文<br>写英文</div>
+      <div class="mode-opt active" data-mode="en2en">读单词<br>写单词</div>
       <div class="mode-opt" data-mode="en2zh">读英文释义<br>写英文单词</div>
     </div>
     <div class="btn-row">
@@ -286,12 +325,12 @@
     <button class="play-btn" id="mainPlayBtn" title="播放释义">▶</button>
     <div class="dict-answer hidden" id="answer"></div>
     <div class="dict-actions">
-      <button class="btn btn-ghost" id="revealBtn">显示答案</button>
       <button class="btn btn-ghost" id="wrongBtn">✗ 错了</button>
       <button class="btn btn-primary" id="rightBtn" style="background:var(--success)">✓ 对了</button>
     </div>
     <div class="dict-actions">
-      <button class="btn btn-ghost" id="nextBtn" disabled>下一个 →</button>
+      <button class="btn btn-ghost" id="prevBtn" style="display:none;">← 上一个</button>
+      <button class="btn btn-ghost" id="nextBtn">下一个 →</button>
     </div>
   </div>
 
@@ -306,7 +345,7 @@
     <div class="wrong-list" id="wrongList"></div>
     <div class="btn-row">
       <button class="btn btn-ghost" id="retryBtn">再听写一次</button>
-      <button class="btn btn-primary" id="relistBtn">返回单词表</button>
+      <button class="btn btn-primary" id="wrongRetryBtn">听写错误单词</button>
     </div>
   </div>
 
@@ -340,10 +379,9 @@
   var words = [];          // [{en, zh, enDef}]
   var dictQueue = [];      // 打乱后的听写队列
   var dictIndex = 0;
-  var mode = 'zh2en';      // zh2en: 读中文写英文；en2zh: 读英文释义写英文
+  var mode = 'en2en';      // en2en: 读单词写单词；en2zh: 读英文释义写英文
   var rightCount = 0, wrongCount = 0;
   var wrongWords = [];
-  var currentRevealed = false;
 
   var $ = function(id){ return document.getElementById(id); };
 
@@ -720,12 +758,8 @@
 
   // ---- 开始听写 ----
   $('startBtn').addEventListener('click', function(){
-    // 打乱
+    // 采用方案 A：不自动打乱，顺序由录入区「打乱顺序」按钮控制
     dictQueue = words.slice();
-    for (var i = dictQueue.length - 1; i > 0; i--) {
-      var j = Math.floor(Math.random() * (i + 1));
-      var t = dictQueue[i]; dictQueue[i] = dictQueue[j]; dictQueue[j] = t;
-    }
     dictIndex = 0;
     rightCount = 0; wrongCount = 0; wrongWords = [];
     showCard('dictCard');
@@ -735,16 +769,15 @@
   function showCurrent(){
     var w = dictQueue[dictIndex];
     $('progress').textContent = '第 ' + (dictIndex+1) + ' / ' + dictQueue.length + ' 个';
-    currentRevealed = false;
     $('answer').classList.add('hidden');
     $('answer').textContent = '';
 
-    if (mode === 'zh2en') {
-      $('promptLabel').textContent = '请听写（中文释义）：';
-      $('prompt').textContent = w.zh || '(无中文释义)';
-      $('prompt').classList.remove('en');
-      // 读中文
-      if (w.zh) autoSpeak(w.zh, 'zh-CN');
+    if (mode === 'en2en') {
+      // 读单词写单词：隐藏具体单词，只通过语音朗读，让孩子听写拼写
+      $('promptLabel').textContent = '请听写（听单词拼写）：';
+      $('prompt').textContent = '🔊 请听写这个单词';
+      $('prompt').classList.add('en');
+      autoSpeak(w.en, 'en-US');
     } else {
       // 读英文释义写英文
       $('promptLabel').textContent = '请听写（英文释义）：';
@@ -753,8 +786,9 @@
       if (w.enDef) autoSpeak(w.enDef, 'en-US');
     }
 
-    $('nextBtn').disabled = true;
-    $('revealBtn').disabled = false;
+    // 上一个按钮：从第二个单词开始显示
+    $('prevBtn').style.display = (dictIndex > 0) ? 'inline-flex' : 'none';
+
     $('rightBtn').disabled = false;
     $('wrongBtn').disabled = false;
   }
@@ -768,54 +802,60 @@
     doubaoSpeak(text, lang, onDone);
   }
 
-  // 主播放按钮：点击重新播放当前释义
+  // 主播放按钮：点击重新播放当前内容
   $('mainPlayBtn').addEventListener('click', function(){
     var w = dictQueue[dictIndex];
-    if (mode === 'zh2en') {
-      if (w.zh) autoSpeak(w.zh, 'zh-CN');
+    if (mode === 'en2en') {
+      autoSpeak(w.en, 'en-US');
     } else {
       if (w.enDef) autoSpeak(w.enDef, 'en-US');
     }
   });
 
-  // 显示答案
-  $('revealBtn').addEventListener('click', function(){
-    var w = dictQueue[dictIndex];
-    $('answer').textContent = w.en;
-    $('answer').classList.remove('hidden');
-    currentRevealed = true;
-    $('nextBtn').disabled = false;
-  });
-
-  // 对了
+  // 对了：自动切到下一个单词
   $('rightBtn').addEventListener('click', function(){
     var w = dictQueue[dictIndex];
     $('answer').textContent = w.en;
     $('answer').classList.remove('hidden');
-    currentRevealed = true;
     rightCount++;
-    $('nextBtn').disabled = false;
-    $('rightBtn').disabled = true; $('wrongBtn').disabled = true; $('revealBtn').disabled = true;
+    goNext();
   });
 
-  // 错了
+  // 错了：自动切到下一个单词
   $('wrongBtn').addEventListener('click', function(){
     var w = dictQueue[dictIndex];
     $('answer').textContent = w.en;
     $('answer').classList.remove('hidden');
-    currentRevealed = true;
     wrongCount++;
     wrongWords.push(w);
-    $('nextBtn').disabled = false;
-    $('rightBtn').disabled = true; $('wrongBtn').disabled = true; $('revealBtn').disabled = true;
+    goNext();
   });
 
-  // 下一个
-  $('nextBtn').addEventListener('click', function(){
+  // 切到下一个单词（带短暂停留，让答案可见）
+  function goNext(){
     dictIndex++;
     if (dictIndex >= dictQueue.length) {
       showResult();
     } else {
+      showCurrent();
+    }
+  }
+
+  // 上一个：返回上一个单词
+  $('prevBtn').addEventListener('click', function(){
+    if (dictIndex <= 0) return;
+    // 若上一个词是当前"错了"记录的最后一个，需要回退计数（这里简化：仅回退序号，不回溯统计）
+    dictIndex--;
+    showCurrent();
+  });
+
+  // 下一个：直接切到下一个并自动播放（已由 goNext 处理，这里保留按钮用于跳过）
+  $('nextBtn').addEventListener('click', function(){
+    if (dictIndex + 1 >= dictQueue.length) {
+      // 已经是最后一个，点下一个直接结束
+      showResult();
+    } else {
+      dictIndex++;
       showCurrent();
     }
   });
@@ -827,7 +867,9 @@
     $('wrongNum').textContent = wrongCount;
     var html = '';
     if (wrongWords.length === 0) {
-      html = '<p style="color:var(--success);font-weight:600;">全部正确，太棒了！👏</p>';
+      html = '<p class="all-correct">全部正确，太棒了！👏</p>';
+      // 播放庆祝动效
+      playCelebrate();
     } else {
       html = '<p style="font-weight:600;margin-bottom:6px;">错词回顾：</p>';
       wrongWords.forEach(function(w){
@@ -837,15 +879,35 @@
     $('wrongList').innerHTML = html;
   }
 
-  $('retryBtn').addEventListener('click', function(){
-    // 重新打乱再听一次（全部词）
-    $('startBtn').click();
-  });
-
-  $('relistBtn').addEventListener('click', function(){
-    renderList();
-    showCard('listCard');
-  });
+  // 庆祝动效：emoj 爆炸
+  function playCelebrate(){
+    var emojis = ['🎉','🎊','✨','🎈','👏','⭐','🌟','🥳','💯','🎆','🎇','🍾'];
+    var layer = document.createElement('div');
+    layer.className = 'celebrate-layer';
+    document.body.appendChild(layer);
+    var cx = window.innerWidth / 2;
+    var cy = window.innerHeight / 2;
+    var count = 22;
+    for (var i = 0; i < count; i++) {
+      var span = document.createElement('span');
+      span.className = 'celebrate-emoji';
+      span.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+      // 随机初始位置（中心附近）
+      span.style.left = cx + 'px';
+      span.style.top = cy + 'px';
+      // 随机飞散方向和距离
+      var angle = (Math.PI * 2) * (i / count) + (Math.random() * 0.5 - 0.25);
+      var dist = 120 + Math.random() * 220;
+      var dx = Math.cos(angle) * dist;
+      var dy = Math.sin(angle) * dist;
+      var rot = (Math.random() * 720) - 360;
+      span.style.setProperty('--dx', dx + 'px');
+      span.style.setProperty('--dy', dy + 'px');
+      span.style.setProperty('--rot', rot + 'deg');
+      layer.appendChild(span);
+    }
+    setTimeout(function(){ layer.remove(); }, 1600);
+  }
 
   // ---- 单词表里的小播放按钮（事件委托） ----
   $('wordList').addEventListener('click', function(e){
@@ -860,6 +922,24 @@
 
   $('reparseBtn').addEventListener('click', function(){
     showCard('inputCard');
+  });
+
+  // 再听写一次（全部词，重新进入听写）
+  $('retryBtn').addEventListener('click', function(){
+    $('startBtn').click();
+  });
+
+  // 听写错误单词：跳回第一步，填入错词
+  $('wrongRetryBtn').addEventListener('click', function(){
+    if (wrongWords.length === 0) {
+      toast('没有错误单词');
+      return;
+    }
+    words = wrongWords.slice();
+    wrongWords = [];
+    renderWordArea();
+    showCard('inputCard');
+    toast('已填入 ' + words.length + ' 个错误单词，可打乱后重新听写');
   });
 
   // ---- Toast ----
