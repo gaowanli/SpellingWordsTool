@@ -68,23 +68,75 @@
   }
   /* 单个单词方块 */
   .word-chip {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 10px 16px;
-    background: var(--primary);
+    padding: 10px 26px 10px 16px;
     color: #fff;
     border-radius: 10px;
     font-size: 15px;
     font-weight: 600;
     line-height: 1.3;
-    cursor: pointer;
     transition: all .15s;
     user-select: none;
   }
-  .word-chip:active { transform: scale(.97); }
-  .word-chip.removing { opacity: .4; }
+  .word-chip .chip-del {
+    position: absolute;
+    top: -6px; right: -6px;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: rgba(0,0,0,.55);
+    color: #fff;
+    font-size: 12px;
+    line-height: 18px;
+    text-align: center;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .word-chip .chip-del:active { background: rgba(0,0,0,.8); }
   .hint { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.6; }
+
+  /* 卡片标题行：标题文字 + 右侧操作按钮 */
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  .card-head h2 { margin-bottom: 0; }
+  .mini-btn {
+    border: none; background: #eef1fb; color: var(--primary);
+    border-radius: 8px; padding: 6px 12px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    font-family: inherit;
+  }
+  .mini-btn:active { background: #dde4fb; }
+
+  /* HUD 遮罩 */
+  .hud-mask {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,.5);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 1000;
+  }
+  .hud-box {
+    background: #fff;
+    border-radius: 16px;
+    padding: 28px 32px;
+    text-align: center;
+    min-width: 200px;
+    box-shadow: 0 8px 30px rgba(0,0,0,.2);
+  }
+  .hud-spinner {
+    width: 36px; height: 36px;
+    border: 4px solid #e5e8f0;
+    border-top-color: var(--primary);
+    border-radius: 50%;
+    margin: 0 auto 16px;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .hud-text { font-size: 15px; color: var(--text); font-weight: 600; }
+  .hud-sub { font-size: 13px; color: var(--muted); margin-top: 6px; }
 
   /* 按钮 */
   .btn {
@@ -197,7 +249,10 @@
 
   <!-- 第一步：上传识别单词 -->
   <div class="card" id="inputCard">
-    <h2><span class="step">1</span> 上传照片识别单词</h2>
+    <div class="card-head">
+      <h2><span class="step">1</span> 上传照片识别单词</h2>
+      <button class="mini-btn" id="shuffleBtn">🔀 打乱顺序</button>
+    </div>
     <div class="word-area" id="wordArea">
       <div class="placeholder">请上传照片识别单词，成功识别后单词会显示到这里</div>
     </div>
@@ -267,6 +322,15 @@
 </div>
 
 <div class="toast" id="toast"></div>
+
+<!-- 识别 HUD 遮罩 -->
+<div class="hud-mask hidden" id="hudMask">
+  <div class="hud-box">
+    <div class="hud-spinner"></div>
+    <div class="hud-text" id="hudText">正在识别…</div>
+    <div class="hud-sub" id="hudSub"></div>
+  </div>
+</div>
 
 <!-- 火山引擎密钥配置（不提交到 git，请勿外传此文件） -->
 <script src="config.js"></script>
@@ -502,7 +566,17 @@
   }
 
   // ---- 生成单词表 ----
-  // 识别/解析出单词后，渲染为瀑布流方块
+  // 深色系高饱和配色，保证白字清晰可读
+  var CHIP_COLORS = [
+    '#4a6cf7', '#e74c3c', '#27ae60', '#f39c12', '#8e44ad',
+    '#16a085', '#d35400', '#2c3e50', '#c0392b', '#2980b9',
+    '#7d3c98', '#1e8449', '#b03a2e', '#1a5276', '#6c3483'
+  ];
+  function chipColor(i){
+    return CHIP_COLORS[i % CHIP_COLORS.length];
+  }
+
+  // 识别/解析出单词后，渲染为瀑布流方块（带随机色 + 右上角 ×）
   function renderWordArea(){
     var area = $('wordArea');
     if (words.length === 0) {
@@ -511,31 +585,66 @@
     }
     var html = '';
     words.forEach(function(w, i){
-      html += '<div class="word-chip" data-i="' + i + '" title="点击删除">' + escapeHtml(w.en) + '</div>';
+      html += '<div class="word-chip" data-i="' + i + '" style="background:' + chipColor(i) + '">' +
+        '<span class="chip-del" data-i="' + i + '">×</span>' +
+        escapeHtml(w.en) +
+        '</div>';
     });
     area.innerHTML = html;
   }
 
-  // 点击词块删除该单词
+  // 点击词块右上角 × 删除该单词（事件委托，只响应 × 按钮）
   $('wordArea').addEventListener('click', function(e){
-    var chip = e.target.closest('.word-chip');
-    if (!chip) return;
-    var i = parseInt(chip.getAttribute('data-i'));
+    var del = e.target.closest('.chip-del');
+    if (!del) return;
+    var i = parseInt(del.getAttribute('data-i'));
     words.splice(i, 1);
     renderWordArea();
     toast('已删除该单词');
   });
 
-  // ---- 拍照识别（支持多张） ----
+  // 打乱顺序
+  $('shuffleBtn').addEventListener('click', function(){
+    if (words.length < 2) { toast('单词太少，无需打乱'); return; }
+    for (var i = words.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = words[i]; words[i] = words[j]; words[j] = t;
+    }
+    renderWordArea();
+    toast('已打乱顺序');
+  });
+
+  // ---- HUD 控制 ----
+  function showHud(text, sub){
+    $('hudText').textContent = text || '正在识别…';
+    $('hudSub').textContent = sub || '';
+    $('hudMask').classList.remove('hidden');
+  }
+  function updateHud(text, sub){
+    $('hudText').textContent = text;
+    if (sub !== undefined) $('hudSub').textContent = sub;
+  }
+  function hideHud(){
+    $('hudMask').classList.add('hidden');
+  }
+
+  // ---- 拍照识别（支持多张，带 HUD 防重复点击） ----
   $('photoBtn').addEventListener('click', function(){
     $('photoInput').click();
   });
   $('photoInput').addEventListener('change', function(e){
     var files = Array.prototype.slice.call(e.target.files || []);
     if (files.length === 0) return;
+
+    // 重置单词框状态：清空已有单词和提示
+    words = [];
+    renderWordArea();
     var st = $('photoStatus');
-    st.style.display = 'block';
-    st.textContent = '⏳ 正在识别 ' + files.length + ' 张图片，请稍候…';
+    st.style.display = 'none';
+    st.textContent = '';
+
+    // 显示 HUD，禁用按钮，防止重复点击
+    showHud('正在识别…', '共 ' + files.length + ' 张图片');
     $('photoBtn').disabled = true;
 
     var results = new Array(files.length);
@@ -550,16 +659,16 @@
         } else {
           failed++;
         }
-        st.textContent = '⏳ 识别中 ' + done + ' / ' + files.length + ' 张…';
+        updateHud('正在识别…', '进度 ' + done + ' / ' + files.length + ' 张');
         if (done === files.length) {
           // 全部完成
           $('photoBtn').disabled = false;
+          hideHud();
           // 合并所有识别结果
           var allText = results.filter(function(t){ return t; }).join('\n');
           var newWords = parseWords(allText);
           // 去重（按单词）
           var existSet = {};
-          words.forEach(function(w){ existSet[w.en.toLowerCase()] = true; });
           var added = 0;
           newWords.forEach(function(w){
             if (!existSet[w.en.toLowerCase()]) {
@@ -570,11 +679,11 @@
           });
           renderWordArea();
           if (added > 0) {
-            st.textContent = '✅ 识别完成，新增 ' + added + ' 个单词，共 ' + words.length + ' 个';
-          } else if (failed > 0) {
-            st.textContent = '⚠️ 有 ' + failed + ' 张图片识别失败';
+            st.style.display = 'block';
+            st.textContent = '✅ 识别完成，共 ' + words.length + ' 个单词' + (failed > 0 ? '（' + failed + ' 张识别失败）' : '');
           } else {
-            st.textContent = 'ℹ️ 未识别到新单词';
+            st.style.display = 'block';
+            st.textContent = '⚠️ 未识别到单词，请检查图片是否清晰';
           }
         }
       });
