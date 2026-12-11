@@ -111,21 +111,24 @@
   }
   .mini-btn:active { background: #dde4fb; }
 
-  /* HUD 遮罩：盖在功能区（.container）最中间 */
+  /* HUD 遮罩：半透明盖满整个页面 */
   .hud-mask {
-    position: absolute; inset: 0;
+    position: fixed; inset: 0;
     background: rgba(0,0,0,.5);
-    border-radius: 16px;
-    display: flex; align-items: center; justify-content: center;
     z-index: 1000;
   }
+  /* HUD 内容框：相对功能区（.container）居中 */
   .hud-box {
+    position: absolute;
+    left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
     background: #fff;
     border-radius: 16px;
     padding: 28px 32px;
     text-align: center;
     min-width: 200px;
     box-shadow: 0 8px 30px rgba(0,0,0,.2);
+    z-index: 1001;
   }
   .hud-spinner {
     width: 36px; height: 36px;
@@ -359,13 +362,12 @@
     </div>
   </div>
 
-  <!-- 识别 HUD 遮罩（盖在功能区最中间） -->
-  <div class="hud-mask hidden" id="hudMask">
-    <div class="hud-box">
-      <div class="hud-spinner" id="hudSpinner"></div>
-      <div class="hud-text" id="hudText">正在识别…</div>
-      <div class="hud-sub" id="hudSub"></div>
-    </div>
+  <!-- 识别 HUD：全屏半透明遮罩 + 相对功能区居中的内容框 -->
+  <div class="hud-mask hidden" id="hudMask"></div>
+  <div class="hud-box hidden" id="hudBox">
+    <div class="hud-spinner" id="hudSpinner"></div>
+    <div class="hud-text" id="hudText">正在识别…</div>
+    <div class="hud-sub" id="hudSub"></div>
   </div>
 </div>
 
@@ -670,6 +672,7 @@
     $('hudText').textContent = text || '正在识别…';
     $('hudSub').textContent = sub || '';
     $('hudMask').classList.remove('hidden');
+    $('hudBox').classList.remove('hidden');
   }
   function updateHud(text, sub){
     $('hudText').textContent = text;
@@ -677,6 +680,7 @@
   }
   function hideHud(){
     $('hudMask').classList.add('hidden');
+    $('hudBox').classList.add('hidden');
   }
 
   // ---- 拍照识别（支持多张，带 HUD 防重复点击） ----
@@ -692,7 +696,7 @@
     renderWordArea();
 
     // 显示 HUD，禁用按钮，防止重复点击
-    showHud('正在识别…', '0/' + files.length);
+    showHud('正在识别中 0/' + files.length, '');
     $('photoBtn').disabled = true;
 
     var results = new Array(files.length);
@@ -707,7 +711,7 @@
         } else {
           failed++;
         }
-        updateHud('正在识别…', done + '/' + files.length);
+        updateHud('正在识别中 ' + done + '/' + files.length, '');
         if (done === files.length) {
           // 全部完成
           $('photoBtn').disabled = false;
