@@ -373,9 +373,6 @@
 
 <div class="toast" id="toast"></div>
 
-<!-- 火山引擎密钥配置（不提交到 git，请勿外传此文件） -->
-<script src="config.js"></script>
-
 <script>
 (function(){
   // ---- 数据 ----
@@ -417,27 +414,14 @@
     speechSynthesis.speak(u);
   }
 
-  // ===================== 豆包 API 相关 =====================
-  // 读取配置（config.js 里定义 window.ARK_CONFIG）
-  function getConfig(){
-    if (typeof window.ARK_CONFIG === 'undefined') {
-      return null;
-    }
-    return window.ARK_CONFIG;
-  }
+  // ===================== 豆包 API 相关（经云函数中转，Key 在后端） =====================
 
-  // ---- 拍照/上传图片 → 调豆包视觉理解，识别成「单词|中文|英语释义」 ----
+  // ---- 拍照/上传图片 → 调云函数识别，输出「单词|中文|英语释义」 ----
   function recognizeImage(file, cb){
-    var cfg = getConfig();
-    if (!cfg || !cfg.arkApiKey) {
-      toast('未配置 API Key，请先编辑 config.js');
-      if (cb) cb(null);
-      return;
-    }
     var reader = new FileReader();
     reader.onload = function(ev){
       var dataUrl = ev.target.result; // data:image/xxx;base64,....
-      callVision(dataUrl, cfg, cb);
+      callVision(dataUrl, null, cb);
     };
     reader.onerror = function(){
       toast('读取图片失败');
@@ -447,35 +431,20 @@
   }
 
   function callVision(dataUrl, cfg, cb){
-    var prompt = cfg.visionPrompt || '请识别这张英语单词表图片中的每个单词，提取出「单词」「中文释义」「英文释义」。严格按以下格式输出，每行一个，用竖线分隔，不要输出任何多余的文字、解释或标题：\n单词 | 中文释义 | 英文释义';
-    var body = {
-      model: cfg.visionModel || 'doubao-seed-2-1-lite-260915',
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'image_url', image_url: { url: dataUrl } },
-            { type: 'text', text: prompt }
-          ]
-        }
-      ]
-    };
-    fetch('https://ark.cn-beijing.volces.com/api/v3/chat/completions', {
+    // 调用自己的云函数（Vercel 里藏 Key），不再直连豆包
+    fetch('/api/recognize', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + cfg.arkApiKey
-      },
-      body: JSON.stringify(body)
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: dataUrl })
     }).then(function(res){
-      if (!res.ok) { return res.text().then(function(t){ throw new Error('识别请求失败(' + res.status + '): ' + t.slice(0,200)); }); }
-      return res.json();
-    }).then(function(json){
-      var content = json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content;
+      return res.json().then(function(j){ return { ok: res.ok, j: j }; });
+    }).then(function(r){
+      if (!r.ok) { throw new Error(r.j.error || ('识别请求失败(' + r.j.error + ')')); }
+      var content = r.j.text;
       if (!content) { toast('识别结果为空'); if (cb) cb(null); return; }
       if (cb) cb(content);
     }).catch(function(err){
-      toast('识别失败：' + err.message);
+      toast('识别失败：' + (err.message || err));
       if (cb) cb(null);
     });
   }
@@ -491,55 +460,23 @@
     stopTtsAudio();
   }
   function doubaoSpeak(text, lang, cb){
-    var cfg = getConfig();
-    if (!cfg || !cfg.ttsApiKey) {
-      // 未配置语音 Key，回退到浏览器自带朗读
-      speak(text, lang, null, cb);
-      return;
-    }
     stopSpeak();          // 停掉浏览器 TTS
     stopTtsAudio();       // 停掉上一个豆包音频
 
-    // 音色：中文 / 英文分别指定（均为 TTS 3.0 音色 ID）
     var isEn = (lang === 'en-US' || lang === 'en');
-    var voiceId = isEn ? (cfg.ttsEnVoice || 'multi_female_tuanzi_v3_uranus_bigtts') : (cfg.ttsZhVoice || 'multi_female_tuanzi_v3_uranus_bigtts');
     var langCode = isEn ? 'en' : 'zh-CN';
 
-    var body = {
-      text: text,
-      model_id: 'doubao-seed-tts-3.0',
-      language_code: langCode,
-      voice_settings: {
-        speed: cfg.ttsSpeed || 0.9
-      }
-    };
-
-    fetch('https://voice.cn-beijing.volces.com/api/v3/text-to-speech/' + encodeURIComponent(voiceId) + '/streaming', {
+    // 调用自己的云函数（Vercel 里藏语音 Key）
+    fetch('/api/tts', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Api-Key': cfg.ttsApiKey
-      },
-      body: JSON.stringify(body)
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: text, lang: langCode })
     }).then(function(res){
-      if (!res.ok) {
-        return res.text().then(function(t){ throw new Error('TTS请求失败(' + res.status + ')'); });
-      }
-      return res.text();
-    }).then(function(raw){
-      // 响应为 JSONL：按行拆分，收集所有 audio 事件的 base64 片段
-      var chunks = [];
-      var lines = raw.split('\n');
-      for (var i = 0; i < lines.length; i++) {
-        var line = lines[i].trim();
-        if (!line) continue;
-        try {
-          var ev = JSON.parse(line);
-          if (ev.event === 'audio' && ev.audio) chunks.push(ev.audio);
-        } catch(e) {}
-      }
-      if (chunks.length === 0) { throw new Error('未获取到音频数据'); }
-      var fullB64 = chunks.join('');
+      return res.json().then(function(j){ return { ok: res.ok, j: j }; });
+    }).then(function(r){
+      if (!r.ok) { throw new Error(r.j.error || 'TTS请求失败'); }
+      var fullB64 = r.j.audio;
+      if (!fullB64) { throw new Error('未获取到音频数据'); }
       var bin = base64ToArrayBuffer(fullB64);
       var blob = new Blob([bin], { type: 'audio/mpeg' });
       var url = URL.createObjectURL(blob);
